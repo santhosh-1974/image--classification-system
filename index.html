@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Image Classifier — Objects + Faces</title>
+  <style>
+    /* (same CSS as before; omitted here for brevity — copy your existing CSS) */
+    :root {
+      --bg: #0f1724;
+      --card: #0b1220;
+      --muted: #94a3b8;
+      --accent: #6ee7b6;
+      --glass: rgba(255,255,255,0.03);
+    }
+    * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #071126 0%, #081827 100%);
+      color: #e6eef6;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+    }
+    .card {
+      width: 820px;
+      max-width: 96vw;
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 10px 30px rgba(2,6,23,0.6);
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 18px;
+      align-items: start;
+    }
+    h1 { margin: 0 0 8px 0; font-size: 20px; }
+    p.lead { margin: 0 0 18px 0; color: var(--muted); font-size: 13px; }
+    .left {
+      min-height: 320px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preview {
+      background: var(--glass);
+      border: 1px dashed rgba(255,255,255,0.04);
+      border-radius: 8px;
+      padding: 12px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height: 260px;
+      position: relative;
+      overflow: hidden;
+    }
+    .preview img { max-width:100%; max-height:100%; border-radius:6px; object-fit: contain; }
+    .controls { display:flex; gap:10px; align-items:center; }
+    .file-label {
+      background: rgba(255,255,255,0.04);
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .btn {
+      background: linear-gradient(90deg, #10b981, #06b6d4);
+      color: white;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(6, 182, 212, 0.12);
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .right {
+      padding: 12px;
+      background: rgba(255,255,255,0.02);
+      border-radius: 10px;
+      display:flex;
+      flex-direction:column;
+      gap:12px;
+      min-height: 320px;
+    }
+    .result {
+      margin-top:6px;
+      padding:10px;
+      border-radius:8px;
+      background: rgba(0,0,0,0.25);
+    }
+    .muted { color: var(--muted); font-size:13px; }
+    .confidence-bar {
+      height: 12px;
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top:8px;
+    }
+    .confidence-fill {
+      height:100%; width:0%;
+      background: linear-gradient(90deg,#6ee7b6,#06b6d4);
+      transition: width 600ms ease;
+    }
+    footer { margin-top: 12px; font-size: 12px; color: var(--muted); }
+    @media (max-width: 880px) {
+      .card { grid-template-columns: 1fr; }
+      .right { order: 2; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card" role="application" aria-labelledby="title">
+    <div class="left" >
+      <div>
+        <h1 id="title">AI Image Classifier — Objects + Faces</h1>
+        <p class="lead">Upload any image (jpeg/png). Detects objects (MobileNetV2) or human emotions (DeepFace).</p>
+      </div>
+
+      <div class="preview" id="preview">
+        <span class="muted" id="preview-text">No image chosen — select a file to preview here</span>
+      </div>
+
+      <div class="controls">
+        <!-- Keep the 'for' attribute and remove JS click handler to avoid duplicate dialogs -->
+        <label class="file-label" for="image-input">Choose Image</label>
+        <input id="image-input" type="file" accept="image/*" style="display:none" />
+        <button id="predict-btn" class="btn" disabled>Predict</button>
+        <div style="flex:1"></div>
+        <div class="muted">Backend: <strong>http://127.0.0.1:5000/predict</strong></div>
+      </div>
+
+      <footer>Tip: For faces, it will analyze emotions; for objects, general ImageNet labels.</footer>
+    </div>
+
+    <div class="right" aria-live="polite">
+      <div>
+        <div class="muted">Selected file</div>
+        <div id="file-name" class="muted">—</div>
+      </div>
+
+      <div>
+        <div class="muted">Top prediction</div>
+        <div class="result" id="prediction">No prediction yet</div>
+      </div>
+
+      <div>
+        <div class="muted">Confidence</div>
+        <div class="confidence-bar"><div id="conf-fill" class="confidence-fill"></div></div>
+        <div style="margin-top:8px;" id="confidence-text" class="muted">—</div>
+      </div>
+
+      <div>
+        <div class="muted">Mode (debug)</div>
+        <div id="mode" class="muted">—</div>
+      </div>
+
+      <div>
+        <div class="muted">Logs</div>
+        <pre id="logs" style="white-space:pre-wrap; margin:8px 0 0 0; font-size:12px; color:var(--muted)"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PREDICT_URL = "http://127.0.0.1:5000/predict";
+
+    const inputEl = document.getElementById('image-input');
+    const previewEl = document.getElementById('preview');
+    const previewText = document.getElementById('preview-text');
+    const predictBtn = document.getElementById('predict-btn');
+    const fileNameEl = document.getElementById('file-name');
+    const predictionEl = document.getElementById('prediction');
+    const confFillEl = document.getElementById('conf-fill');
+    const confidenceText = document.getElementById('confidence-text');
+    const logsEl = document.getElementById('logs');
+    const modeEl = document.getElementById('mode');
+
+    let selectedFile = null;
+
+    // NOTE: we DO NOT call inputEl.click() in JS — label's for="" handles it (avoids duplicate dialog)
+    inputEl.addEventListener('change', (ev) => {
+      logs("File input changed");
+      const file = ev.target.files && ev.target.files[0];
+      setFile(file);
+    });
+
+    // drag & drop
+    previewEl.addEventListener('dragover', (e) => { e.preventDefault(); previewEl.style.opacity = 0.9; });
+    previewEl.addEventListener('dragleave', (e) => { previewEl.style.opacity = 1; });
+    previewEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      previewEl.style.opacity = 1;
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      setFile(file);
+    });
+
+    predictBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      predictBtn.disabled = true;
+      predictionEl.textContent = "Predicting...";
+      confidenceText.textContent = "—";
+      confFillEl.style.width = "0%";
+      modeEl.textContent = "—";
+      logs("Uploading image to backend...");
+
+      try {
+        const form = new FormData();
+        form.append('image', selectedFile, selectedFile.name);
+        const resp = await fetch(PREDICT_URL, { method: 'POST', body: form });
+
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({ error: 'Unknown error' }));
+          logs("Server error: " + (err.error || JSON.stringify(err)));
+          predictionEl.textContent = "Error: " + (err.error || resp.statusText);
+          return;
+        }
+
+        const data = await resp.json();
+        logs("Received response: " + JSON.stringify(data));
+        modeEl.textContent = data.mode || "—";
+
+        if (data.label && (typeof data.confidence === 'number')) {
+          const percent = (data.confidence * 100).toFixed(2) + "%";
+          predictionEl.textContent = data.label;
+          confidenceText.textContent = percent;
+          confFillEl.style.width = Math.min(100, Math.round(data.confidence * 100)) + "%";
+        } else if (data.error) {
+          predictionEl.textContent = "Error: " + data.error;
+        } else {
+          predictionEl.textContent = "Unexpected response";
+        }
+      } catch (err) {
+        logs("Network or parsing error: " + err.message);
+        predictionEl.textContent = "Request failed: " + err.message;
+      } finally {
+        predictBtn.disabled = false;
+        // allow re-uploading same image without requiring two selections
+        inputEl.value = "";
+      }
+    });
+
+    function setFile(file) {
+      if (!file) {
+        selectedFile = null;
+        previewText.style.display = 'block';
+        previewText.textContent = "No image chosen — select a file to preview here";
+        fileNameEl.textContent = "—";
+        predictBtn.disabled = true;
+        clearPreviewImage();
+        return;
+      }
+
+      if (!file.type.startsWith('image/')) {
+        logs("Not an image file.");
+        alert("Please select an image file (jpg, png, etc.)");
+        inputEl.value = "";
+        return;
+      }
+
+      selectedFile = file;
+      fileNameEl.textContent = file.name;
+      predictBtn.disabled = false;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        showPreviewImage(e.target.result);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function showPreviewImage(dataUrl) {
+      clearPreviewImage();
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = "Selected image";
+      previewEl.appendChild(img);
+      previewText.style.display = 'none';
+    }
+
+    function clearPreviewImage() {
+      Array.from(previewEl.querySelectorAll('img')).forEach(n => n.remove());
+    }
+
+    function logs(msg) {
+      const t = new Date().toLocaleTimeString();
+      logsEl.textContent = `[${t}] ${msg}\n` + logsEl.textContent;
+    }
+  </script>
+</body>
+</html>
